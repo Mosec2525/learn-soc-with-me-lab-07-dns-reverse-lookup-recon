@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Learn SOC With Me Lab 07: Splunk DNS investigation lab using Zeek DNS logs, NXDOMAIN analysis, and PTR reverse lookup evidence.">
+  <title>Learn SOC With Me - Lab 07</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#top" aria-label="Learn SOC With Me Lab 07 home">
+      <span class="brand-mark">07</span>
+      <span>Learn SOC With Me</span>
+    </a>
+    <nav class="nav" aria-label="Lab navigation">
+      <a href="#download">Download</a>
+      <a href="#mission">Mission</a>
+      <a href="#hints">Hints</a>
+      <a href="#final-result">Final Result</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">Splunk DNS Investigation</p>
+        <h1>Lab 07 - DNS Reverse Lookup Recon</h1>
+        <p class="hero-text">
+          Investigate a Zeek DNS log in Splunk, separate noisy DNS clients from suspicious behavior, and identify whether a host may be performing reverse DNS enumeration.
+        </p>
+        <div class="hero-actions">
+          <a class="button primary" href="data/dns.log.gz" download>Download dns.log.gz</a>
+          <a class="button secondary" href="#final-result">View methodology</a>
+        </div>
+      </div>
+      <aside class="case-summary" aria-label="Case summary">
+        <dl>
+          <div>
+            <dt>Data Source</dt>
+            <dd>Zeek/Bro DNS log</dd>
+          </div>
+          <div>
+            <dt>Tool</dt>
+            <dd>Splunk Search &amp; Reporting</dd>
+          </div>
+          <div>
+            <dt>Main Lead</dt>
+            <dd>192.168.202.138</dd>
+          </div>
+          <div>
+            <dt>Expected Verdict</dt>
+            <dd>Suspicious Activity</dd>
+          </div>
+        </dl>
+      </aside>
+    </section>
+
+    <section class="stats" aria-label="Important lab numbers">
+      <article>
+        <strong>427,935</strong>
+        <span>raw DNS events</span>
+      </article>
+      <article>
+        <strong>4,762</strong>
+        <span>NXDOMAIN events from 192.168.202.138</span>
+      </article>
+      <article>
+        <strong>3,345</strong>
+        <span>failed PTR lookups from 192.168.202.138</span>
+      </article>
+      <article>
+        <strong>2,050</strong>
+        <span>unique failed PTR queries</span>
+      </article>
+    </section>
+
+    <section id="download" class="section split">
+      <div>
+        <p class="section-kicker">Download</p>
+        <h2>Start with the raw log.</h2>
+      </div>
+      <div class="rich-text">
+        <p>
+          Download the compressed DNS log, upload it into Splunk, set the search time range to all time, and extract the Zeek tab-separated fields.
+        </p>
+        <div class="download-panel">
+          <div>
+            <strong>dns.log.gz</strong>
+            <span>Compressed Zeek DNS log for investigation</span>
+          </div>
+          <a class="button primary" href="data/dns.log.gz" download>Download log file</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="mission" class="section">
+      <div class="section-heading">
+        <p class="section-kicker">Mission</p>
+        <h2>Your investigation goals.</h2>
+        <p>Use Splunk to answer the questions before revealing the final result.</p>
+      </div>
+      <div class="cards mission-grid">
+        <article class="card">
+          <span class="card-label">Step 1</span>
+          <h3>Load and parse</h3>
+          <p>Confirm the log ingests correctly, then extract readable DNS fields from the raw Zeek events.</p>
+        </article>
+        <article class="card">
+          <span class="card-label">Step 2</span>
+          <h3>Baseline volume</h3>
+          <p>Find the top DNS clients and top DNS responders. High volume is a lead, not a conclusion.</p>
+        </article>
+        <article class="card">
+          <span class="card-label">Step 3</span>
+          <h3>Hunt NXDOMAIN</h3>
+          <p>Find hosts with high failed DNS counts and compare total failures with unique failed queries.</p>
+        </article>
+        <article class="card">
+          <span class="card-label">Step 4</span>
+          <h3>Explain the behavior</h3>
+          <p>Decide whether the evidence supports benign retries, suspicious discovery, or a confirmed incident.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-heading">
+        <p class="section-kicker">Splunk Starter</p>
+        <h2>Field extraction and first searches.</h2>
+        <p>Use these searches as your starting point. The full list is also available in <a href="detections/splunk/dns_reverse_lookup_recon.spl" target="_blank" rel="noreferrer">detections/splunk/dns_reverse_lookup_recon.spl</a>.</p>
+      </div>
+      <div class="code-grid">
+        <article class="code-panel">
+          <h3>Field extraction</h3>
+          <pre><code>source="dns.log.gz" sourcetype="dns_lab"
+| rex field=_raw "^(?&lt;ts&gt;[^\t]+)\t(?&lt;uid&gt;[^\t]+)\t(?&lt;id_orig_h&gt;[^\t]+)\t(?&lt;id_orig_p&gt;[^\t]+)\t(?&lt;id_resp_h&gt;[^\t]+)\t(?&lt;id_resp_p&gt;[^\t]+)\t(?&lt;proto&gt;[^\t]+)\t(?&lt;trans_id&gt;[^\t]+)\t(?&lt;query&gt;[^\t]+)\t(?&lt;qclass&gt;[^\t]+)\t(?&lt;qclass_name&gt;[^\t]+)\t(?&lt;qtype&gt;[^\t]+)\t(?&lt;qtype_name&gt;[^\t]+)\t(?&lt;rcode&gt;[^\t]+)\t(?&lt;rcode_name&gt;[^\t]+)\t(?&lt;AA&gt;[^\t]+)\t(?&lt;TC&gt;[^\t]+)\t(?&lt;RD&gt;[^\t]+)\t(?&lt;RA&gt;[^\t]+)\t(?&lt;Z&gt;[^\t]+)\t(?&lt;answers&gt;[^\t]+)\t(?&lt;TTLs&gt;[^\t]+)\t(?&lt;rejected&gt;[^\t]+)"</code></pre>
+        </article>
+        <article class="code-panel">
+          <h3>NXDOMAIN by host</h3>
+          <pre><code>source="dns.log.gz" sourcetype="dns_lab"
+| rex field=_raw "^(?&lt;ts&gt;[^\t]+)\t(?&lt;uid&gt;[^\t]+)\t(?&lt;id_orig_h&gt;[^\t]+)\t(?&lt;id_orig_p&gt;[^\t]+)\t(?&lt;id_resp_h&gt;[^\t]+)\t(?&lt;id_resp_p&gt;[^\t]+)\t(?&lt;proto&gt;[^\t]+)\t(?&lt;trans_id&gt;[^\t]+)\t(?&lt;query&gt;[^\t]+)\t(?&lt;qclass&gt;[^\t]+)\t(?&lt;qclass_name&gt;[^\t]+)\t(?&lt;qtype&gt;[^\t]+)\t(?&lt;qtype_name&gt;[^\t]+)\t(?&lt;rcode&gt;[^\t]+)\t(?&lt;rcode_name&gt;[^\t]+)\t(?&lt;AA&gt;[^\t]+)\t(?&lt;TC&gt;[^\t]+)\t(?&lt;RD&gt;[^\t]+)\t(?&lt;RA&gt;[^\t]+)\t(?&lt;Z&gt;[^\t]+)\t(?&lt;answers&gt;[^\t]+)\t(?&lt;TTLs&gt;[^\t]+)\t(?&lt;rejected&gt;[^\t]+)"
+| search rcode_name="NXDOMAIN"
+| stats count as failed_dns_requests dc(query) as unique_failed_queries by id_orig_h
+| sort - failed_dns_requests</code></pre>
+        </article>
+      </div>
+    </section>
+
+    <section id="hints" class="section">
+      <div class="section-heading">
+        <p class="section-kicker">Hidden Hints</p>
+        <h2>Reveal only if you get stuck.</h2>
+        <p>Click a hint to open it. Try to answer the mission questions first.</p>
+      </div>
+      <div class="hint-grid">
+        <button class="hint-card" type="button" data-hint="1" aria-expanded="false" aria-controls="hint-1">
+          <span>Hint 1</span>
+          <strong>Start broad</strong>
+          <p id="hint-1" class="hint-text">Find top DNS clients and top DNS responders first. This gives you the environment baseline before you investigate failures.</p>
+        </button>
+        <button class="hint-card" type="button" data-hint="2" aria-expanded="false" aria-controls="hint-2">
+          <span>Hint 2</span>
+          <strong>Do not trust volume alone</strong>
+          <p id="hint-2" class="hint-text">The host with the most NXDOMAIN events is not automatically the most suspicious. Compare total failures with unique failed queries.</p>
+        </button>
+        <button class="hint-card" type="button" data-hint="3" aria-expanded="false" aria-controls="hint-3">
+          <span>Hint 3</span>
+          <strong>Focus on PTR</strong>
+          <p id="hint-3" class="hint-text">PTR queries are reverse lookups. A high number of unique failed PTR queries can indicate host discovery or reverse DNS enumeration.</p>
+        </button>
+        <button class="hint-card" type="button" data-hint="4" aria-expanded="false" aria-controls="hint-4">
+          <span>Hint 4</span>
+          <strong>Be careful with the verdict</strong>
+          <p id="hint-4" class="hint-text">DNS logs alone do not show the process or user. Treat the result as suspicious activity and recommend endpoint, firewall, DHCP, and asset correlation.</p>
+        </button>
+      </div>
+    </section>
+
+    <section id="final-result" class="section final-section">
+      <div class="section-heading">
+        <p class="section-kicker">Final Result</p>
+        <h2>Clean methodology and expected answer.</h2>
+        <p>Use this after you finish your own Splunk investigation.</p>
+      </div>
+      <button id="revealResult" class="button primary" type="button" aria-expanded="false" aria-controls="resultPanel">Reveal final result</button>
+      <div id="resultPanel" class="result-panel" hidden>
+        <article>
+          <h3>Expected Finding</h3>
+          <p>
+            The strongest investigative lead is <strong>192.168.202.138</strong>. It generated <strong>4,762</strong> NXDOMAIN responses, including <strong>3,345</strong> failed PTR reverse DNS lookups across <strong>2,050</strong> unique PTR queries. This is consistent with possible internal network discovery or reverse DNS enumeration.
+          </p>
+        </article>
+        <article>
+          <h3>Verdict and Severity</h3>
+          <dl class="answer-list">
+            <div><dt>Verdict</dt><dd>Suspicious Activity</dd></div>
+            <div><dt>Severity</dt><dd>Medium</dd></div>
+            <div><dt>Primary MITRE</dt><dd>T1018 - Remote System Discovery</dd></div>
+            <div><dt>Confidence</dt><dd>Moderate from DNS only</dd></div>
+          </dl>
+        </article>
+        <article>
+          <h3>Investigation Steps</h3>
+          <ol class="steps">
+            <li>Ingest `dns.log.gz` into Splunk and set the time range to all time.</li>
+            <li>Use `rex` to extract Zeek DNS fields such as `id_orig_h`, `id_resp_h`, `query`, `qtype_name`, `rcode_name`, and `answers`.</li>
+            <li>Count all events to confirm ingestion. Raw parsing shows about `427,935` DNS events.</li>
+            <li>Baseline top DNS clients. `10.10.117.210` is the highest-volume client.</li>
+            <li>Baseline DNS responders. `192.168.207.4:53/udp` appears to be the main internal DNS resolver.</li>
+            <li>Filter `rcode_name="NXDOMAIN"` and compare failed counts with unique failed query counts.</li>
+            <li>Compare `192.168.202.103` and `192.168.202.138`: the first has more failures, but the second has much higher unique failed query behavior.</li>
+            <li>For `192.168.202.138`, break down NXDOMAIN by `qtype_name`. PTR dominates the failed activity.</li>
+            <li>Use a timechart to identify bursts. The host shows noticeable spikes, including a large burst around `2012-03-17 16:30 UTC`.</li>
+            <li>Write a careful conclusion: possible reverse DNS enumeration, not confirmed compromise from DNS alone.</li>
+          </ol>
+        </article>
+        <article>
+          <h3>Recommended Next Actions</h3>
+          <ul class="recommendations">
+            <li>Identify the hostname, owner, and business role for `192.168.202.138` using DHCP and asset inventory.</li>
+            <li>Check whether the host is an approved scanner, inventory system, or administrator workstation.</li>
+            <li>Review endpoint logs to identify the process responsible for the DNS activity.</li>
+            <li>Review firewall or Zeek connection logs for internal IP sweep or service probing near the same timestamps.</li>
+            <li>Review direct external DNS usage and decide whether endpoints should be restricted to approved internal resolvers.</li>
+            <li>Create Splunk detections for high NXDOMAIN, high unique failed queries, and high PTR volume from a single host.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

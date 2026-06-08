@@ -1,0 +1,29 @@
+title: High PTR NXDOMAIN Volume From Single Host
+id: ed27d97a-1efc-43d9-a5f6-6f8c7b007007
+status: experimental
+description: Detects a single DNS client generating high failed PTR reverse lookup volume, which may indicate reverse DNS enumeration or internal discovery.
+author: Learn SOC With Me
+date: 2026/06/08
+references:
+  - https://attack.mitre.org/techniques/T1018/
+logsource:
+  product: zeek
+  service: dns
+detection:
+  selection:
+    qtype_name: PTR
+    rcode_name: NXDOMAIN
+  condition: selection
+fields:
+  - id_orig_h
+  - query
+  - qtype_name
+  - rcode_name
+falsepositives:
+  - Approved vulnerability scanner
+  - Asset inventory system
+  - Administrator script
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1018

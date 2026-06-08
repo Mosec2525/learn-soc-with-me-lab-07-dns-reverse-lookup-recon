@@ -1,0 +1,40 @@
+`comment("Field extraction for Zeek DNS tab-separated logs")`
+source="dns.log.gz" sourcetype="dns_lab"
+| rex field=_raw "^(?<ts>[^\t]+)\t(?<uid>[^\t]+)\t(?<id_orig_h>[^\t]+)\t(?<id_orig_p>[^\t]+)\t(?<id_resp_h>[^\t]+)\t(?<id_resp_p>[^\t]+)\t(?<proto>[^\t]+)\t(?<trans_id>[^\t]+)\t(?<query>[^\t]+)\t(?<qclass>[^\t]+)\t(?<qclass_name>[^\t]+)\t(?<qtype>[^\t]+)\t(?<qtype_name>[^\t]+)\t(?<rcode>[^\t]+)\t(?<rcode_name>[^\t]+)\t(?<AA>[^\t]+)\t(?<TC>[^\t]+)\t(?<RD>[^\t]+)\t(?<RA>[^\t]+)\t(?<Z>[^\t]+)\t(?<answers>[^\t]+)\t(?<TTLs>[^\t]+)\t(?<rejected>[^\t]+)"
+| stats count
+
+`comment("Top DNS clients")`
+source="dns.log.gz" sourcetype="dns_lab"
+| rex field=_raw "^(?<ts>[^\t]+)\t(?<uid>[^\t]+)\t(?<id_orig_h>[^\t]+)\t(?<id_orig_p>[^\t]+)\t(?<id_resp_h>[^\t]+)\t(?<id_resp_p>[^\t]+)\t(?<proto>[^\t]+)\t(?<trans_id>[^\t]+)\t(?<query>[^\t]+)\t(?<qclass>[^\t]+)\t(?<qclass_name>[^\t]+)\t(?<qtype>[^\t]+)\t(?<qtype_name>[^\t]+)\t(?<rcode>[^\t]+)\t(?<rcode_name>[^\t]+)\t(?<AA>[^\t]+)\t(?<TC>[^\t]+)\t(?<RD>[^\t]+)\t(?<RA>[^\t]+)\t(?<Z>[^\t]+)\t(?<answers>[^\t]+)\t(?<TTLs>[^\t]+)\t(?<rejected>[^\t]+)"
+| stats count as dns_requests by id_orig_h
+| sort - dns_requests
+| head 10
+
+`comment("Top DNS responders")`
+source="dns.log.gz" sourcetype="dns_lab"
+| rex field=_raw "^(?<ts>[^\t]+)\t(?<uid>[^\t]+)\t(?<id_orig_h>[^\t]+)\t(?<id_orig_p>[^\t]+)\t(?<id_resp_h>[^\t]+)\t(?<id_resp_p>[^\t]+)\t(?<proto>[^\t]+)\t(?<trans_id>[^\t]+)\t(?<query>[^\t]+)\t(?<qclass>[^\t]+)\t(?<qclass_name>[^\t]+)\t(?<qtype>[^\t]+)\t(?<qtype_name>[^\t]+)\t(?<rcode>[^\t]+)\t(?<rcode_name>[^\t]+)\t(?<AA>[^\t]+)\t(?<TC>[^\t]+)\t(?<RD>[^\t]+)\t(?<RA>[^\t]+)\t(?<Z>[^\t]+)\t(?<answers>[^\t]+)\t(?<TTLs>[^\t]+)\t(?<rejected>[^\t]+)"
+| stats count as dns_requests by id_resp_h id_resp_p proto
+| sort - dns_requests
+| head 10
+
+`comment("NXDOMAIN failures by host")`
+source="dns.log.gz" sourcetype="dns_lab"
+| rex field=_raw "^(?<ts>[^\t]+)\t(?<uid>[^\t]+)\t(?<id_orig_h>[^\t]+)\t(?<id_orig_p>[^\t]+)\t(?<id_resp_h>[^\t]+)\t(?<id_resp_p>[^\t]+)\t(?<proto>[^\t]+)\t(?<trans_id>[^\t]+)\t(?<query>[^\t]+)\t(?<qclass>[^\t]+)\t(?<qclass_name>[^\t]+)\t(?<qtype>[^\t]+)\t(?<qtype_name>[^\t]+)\t(?<rcode>[^\t]+)\t(?<rcode_name>[^\t]+)\t(?<AA>[^\t]+)\t(?<TC>[^\t]+)\t(?<RD>[^\t]+)\t(?<RA>[^\t]+)\t(?<Z>[^\t]+)\t(?<answers>[^\t]+)\t(?<TTLs>[^\t]+)\t(?<rejected>[^\t]+)"
+| search rcode_name="NXDOMAIN"
+| stats count as failed_dns_requests dc(query) as unique_failed_queries by id_orig_h
+| sort - failed_dns_requests
+| head 10
+
+`comment("Suspicious host query type breakdown")`
+source="dns.log.gz" sourcetype="dns_lab"
+| rex field=_raw "^(?<ts>[^\t]+)\t(?<uid>[^\t]+)\t(?<id_orig_h>[^\t]+)\t(?<id_orig_p>[^\t]+)\t(?<id_resp_h>[^\t]+)\t(?<id_resp_p>[^\t]+)\t(?<proto>[^\t]+)\t(?<trans_id>[^\t]+)\t(?<query>[^\t]+)\t(?<qclass>[^\t]+)\t(?<qclass_name>[^\t]+)\t(?<qtype>[^\t]+)\t(?<qtype_name>[^\t]+)\t(?<rcode>[^\t]+)\t(?<rcode_name>[^\t]+)\t(?<AA>[^\t]+)\t(?<TC>[^\t]+)\t(?<RD>[^\t]+)\t(?<RA>[^\t]+)\t(?<Z>[^\t]+)\t(?<answers>[^\t]+)\t(?<TTLs>[^\t]+)\t(?<rejected>[^\t]+)"
+| search id_orig_h="192.168.202.138" rcode_name="NXDOMAIN"
+| stats count as failed_count dc(query) as unique_queries by qtype_name
+| sort - failed_count
+
+`comment("Suspicious host timeline")`
+source="dns.log.gz" sourcetype="dns_lab"
+| rex field=_raw "^(?<ts>[^\t]+)\t(?<uid>[^\t]+)\t(?<id_orig_h>[^\t]+)\t(?<id_orig_p>[^\t]+)\t(?<id_resp_h>[^\t]+)\t(?<id_resp_p>[^\t]+)\t(?<proto>[^\t]+)\t(?<trans_id>[^\t]+)\t(?<query>[^\t]+)\t(?<qclass>[^\t]+)\t(?<qclass_name>[^\t]+)\t(?<qtype>[^\t]+)\t(?<qtype_name>[^\t]+)\t(?<rcode>[^\t]+)\t(?<rcode_name>[^\t]+)\t(?<AA>[^\t]+)\t(?<TC>[^\t]+)\t(?<RD>[^\t]+)\t(?<RA>[^\t]+)\t(?<Z>[^\t]+)\t(?<answers>[^\t]+)\t(?<TTLs>[^\t]+)\t(?<rejected>[^\t]+)"
+| search id_orig_h="192.168.202.138" rcode_name="NXDOMAIN"
+| eval _time=tonumber(ts)
+| timechart span=10m count as failed_dns_requests
